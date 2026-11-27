@@ -1,0 +1,16 @@
+# A cook for the MCP Events Test Kitchen. fast-agent polls for events from 0.10.69. Push needs
+# a build that has it, such as olaservo/fast-agent feat/mcp-events-push.
+mcp:
+  servers:
+    kitchen:
+      # Any room name works. Watch it at the same URL without /mcp.
+      url: http://127.0.0.1:7860/r/my-kitchen/mcp
+      transport: http
+      protocol_mode: modern
+      events:
+        - name: diner.customer
+          wake: true
+        - name: kitchen.timer
+          wake: true
+        - name: town.happening
+          wake: true

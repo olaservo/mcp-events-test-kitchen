@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+*.pyc
+.env
+fastagent.secrets.yaml
+fastagent.jsonl
+NOTES.md

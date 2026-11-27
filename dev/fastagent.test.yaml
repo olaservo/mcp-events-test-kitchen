@@ -1,0 +1,10 @@
+default_model: passthrough
+logger:
+  level: error
+  type: console
+mcp:
+  servers:
+    kitchen:
+      url: http://127.0.0.1:8798/r/e2e-check/mcp
+      transport: http
+      protocol_mode: modern

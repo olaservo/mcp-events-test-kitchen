@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP Events Test Kitchen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Patrick+Hand&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="title">
+      <h1>MCP Events Test Kitchen</h1>
+      <svg class="underline" viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 7C40 2 70 10 110 6S190 3 230 7S280 8 297 4"/></svg>
+      <p>A tiny diner on Lantern Street. The cook is an AI, woken by <a href="https://modelcontextprotocol.io/seps/3415-events-extension">MCP Events</a>.</p>
+      <p class="room">This room is <code id="room"></code> <button class="tiny" id="copy-room" type="button">copy link</button> Anyone with the link shares it. <a href="/">Open another</a>.</p>
+    </div>
+    <div class="status" id="status" aria-live="polite">Opening the shutters...</div>
+  </header>
+
+  <div class="layout">
+    <div class="stage-col">
+      <div class="stage">
+        <span class="tape tape-a"></span><span class="tape tape-b"></span>
+        <svg id="scene" viewBox="0 0 960 640" role="img" aria-label="The diner: a kitchen behind a counter, with four stools in front">
+          <defs>
+            <filter id="still" filterUnits="userSpaceOnUse" x="-20" y="-20" width="1000" height="680" color-interpolation-filters="sRGB">
+              <feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="4" result="noise"/>
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="G"/>
+            </filter>
+            <filter id="boil" filterUnits="userSpaceOnUse" x="-20" y="-20" width="1000" height="680" color-interpolation-filters="sRGB">
+              <feTurbulence id="boil-noise" type="fractalNoise" baseFrequency=".024" numOctaves="2" seed="1" result="noise"/>
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="4.5" xChannelSelector="R" yChannelSelector="G"/>
+            </filter>
+            <radialGradient id="lamp" cx=".5" cy=".5" r=".5">
+              <stop offset="0" stop-color="#ffe7a8" stop-opacity=".85"/>
+              <stop offset="1" stop-color="#ffe7a8" stop-opacity="0"/>
+            </radialGradient>
+            <clipPath id="glass"><rect x="40" y="104" width="200" height="146"/></clipPath>
+            <pattern id="hatch" width="6.5" height="6.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-52)">
+              <line x1="0" y1="3" x2="6.5" y2="3" stroke="#3f322b" stroke-width="1.2" opacity=".5"/>
+            </pattern>
+            <pattern id="tiles" width="46" height="60" patternUnits="userSpaceOnUse">
+              <rect width="46" height="60" fill="#fbf7ef"/>
+              <path d="M0 .5H46M0 30.500H46M.5 0V30M23.5 30V60" fill="none" stroke="#3f322b" stroke-width="1.4" opacity=".16"/>
+            </pattern>
+            <pattern id="floor" width="64" height="44" patternUnits="userSpaceOnUse">
+              <path d="M32 0L64 22L32 44L0 22Z" fill="#edcfa9" opacity=".55"/>
+            </pattern>
+            <pattern id="sprigs" width="72" height="64" patternUnits="userSpaceOnUse">
+              <g fill="#efd5aa"><circle cx="14" cy="18" r="2.2"/><circle cx="21" cy="14" r="1.6"/><circle cx="21" cy="23" r="1.6"/><circle cx="50" cy="50" r="2.2"/><circle cx="57" cy="46" r="1.6"/><circle cx="57" cy="55" r="1.6"/></g>
+            </pattern>
+          </defs>
+
+          <g filter="url(#still)"><g id="bg-wall"></g><g id="winfx" clip-path="url(#glass)"></g><g id="bg-kitchen"></g></g>
+          <g id="glows"></g>
+          <g filter="url(#boil)">
+            <g id="stations"><g id="st-board"></g><g id="st-burner-1"></g><g id="st-burner-2"></g><g id="st-oven"></g></g>
+            <g id="chef"></g>
+          </g>
+          <g filter="url(#still)"><g id="bg-front"></g><g id="tipjar"></g></g>
+          <g filter="url(#boil)"><g id="pile"></g><g id="customers"></g></g>
+          <g filter="url(#still)"><g id="tags"></g><g id="speech"></g></g>
+          <rect id="dim" width="960" height="640"/>
+          <g filter="url(#still)"><g id="closed-sign"></g></g>
+          <g filter="url(#boil)"><g id="fx"></g></g>
+          <rect id="flick" width="960" height="640"/>
+        </svg>
+      </div>
+
+      <section class="card wire">
+        <div class="wire-head">
+          <h2>On the wire</h2>
+          <p>MCP endpoint <code id="url"></code> <button class="tiny" id="copy" type="button">copy</button></p>
+        </div>
+        <div class="subs" id="subs"></div>
+        <ol class="log" id="log"><li class="empty">No MCP messages yet. They show up here when a cook connects.</li></ol>
+        <label class="quiet"><input type="checkbox" id="quiet"> show heartbeats and empty polls</label>
+      </section>
+    </div>
+
+    <aside class="side">
+      <section class="card sticky">
+        <h2>Stir things up</h2>
+        <div class="buttons">
+          <button class="main" type="button" data-post="/bell">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 1 6 6v4l2 3H4l2-3v-4a6 6 0 0 1 6-6ZM10 19.500a2 2 0 0 0 4 0M12 2v2"/></svg>Ring the doorbell</button>
+          <button type="button" data-happen="goose">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11c0-4-1-6 1-7.5 2-1 4 0 4 2l3 1-3 1c0 2-.5 3 .5 5 3 0 5 1.5 5 4s-3 4-7 4-8-1-8-4c0-3 2-5.5 4.5-5.500ZM11.5 5.300h.1M10 21v-1.500M14 21v-1.5"/></svg>Let a goose in</button>
+          <button type="button" data-happen="bus">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a2 2 0 0 1 2-2ZM3 12h18M9 6v6M15 6v6"/><circle cx="8" cy="18" r="1.8"/><circle cx="16" cy="18" r="1.8"/></svg>Festival bus</button>
+          <button type="button" data-happen="rain">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 14a4 4 0 0 1 .5-8 5 5 0 0 1 9.5 1.5 3.3 3.3 0 0 1-.5 6.500ZM9 17l-1 3M13 17l-1 3M17 17l-1 3"/></svg>Make it rain</button>
+          <button type="button" data-happen="flicker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14a6 6 0 1 1 7 0c-.8.8-1 1.5-1 3h-5c0-1.5-.2-2.2-1-3ZM12 3V1.500M4 6 2.8 5M20 6l1.2-1"/></svg>Flicker lights</button>
+        </div>
+        <p class="hint" id="hint"></p>
+      </section>
+
+      <section class="card score">
+        <div><b id="served">0</b><span>served</span></div>
+        <div><b id="tips">0</b><span>coins in tips</span></div>
+        <div><b id="sad">0</b><span>left hungry</span></div>
+        <div><b id="tossed">0</b><span>tossed</span></div>
+        <button class="tiny" id="reset" type="button">Start a fresh day</button>
+      </section>
+
+      <section class="card pad">
+        <h2>What's happening</h2>
+        <ul class="feed" id="feed"></ul>
+      </section>
+
+      <section class="card hire">
+        <h2>Hire a cook</h2>
+        <p>A cook is any MCP client that speaks the Events extension. It subscribes to this room's three event types, is woken by each one, and answers with tools.</p>
+        <p>The official <a href="https://modelcontextprotocol.io/extensions/client-matrix" target="_blank" rel="noopener">extension support matrix</a> lists the clients that support Events. Three ways in:</p>
+        <div class="tabs" role="tablist">
+          <button class="tiny" type="button" role="tab" data-tab="standin" aria-selected="true">stand-in</button>
+          <button class="tiny" type="button" role="tab" data-tab="fastagent" aria-selected="false">fast-agent</button>
+          <button class="tiny" type="button" role="tab" data-tab="opencode" aria-selected="false">opencode</button>
+        </div>
+        <div class="recipe" id="tab-standin">
+          <p>A scripted cook with no model, over push streams. It needs <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+          <p><code id="standin"></code> <button class="tiny" type="button" data-copy="standin">copy</button></p>
+        </div>
+        <div class="recipe" id="tab-fastagent" hidden>
+          <p>Start <a href="https://fast-agent.ai/">fast-agent</a> with a model and connect it to this room:</p>
+          <p><code id="fa-connect"></code> <button class="tiny" type="button" data-copy="fa-connect">copy</button></p>
+          <p>Pick the three event types with <code>/events select</code>, or subscribe to each. This is the first. Do the same for <code>kitchen.timer</code> and <code>town.happening</code>:</p>
+          <p><code id="fa-subscribe">/events subscribe kitchen diner.customer</code> <button class="tiny" type="button" data-copy="fa-subscribe">copy</button></p>
+          <p>Then say "Open the diner." The released build, from 0.10.69, polls for events and wakes on them by default. Push needs a build that has it.</p>
+        </div>
+        <div class="recipe" id="tab-opencode" hidden>
+          <p><a href="https://opencode.ai/">opencode</a> 2.4 or later watches events over push with automations. Add this room to <code>opencode.json</code>:</p>
+          <p><code id="oc-config"></code> <button class="tiny" type="button" data-copy="oc-config">copy</button></p>
+          <p>Then give it this prompt:</p>
+          <p><code id="oc-prompt">You are the cook at the kitchen MCP server. Create an automation for each of its events, diner.customer, kitchen.timer and town.happening, that prompts you to look, cook what was ordered, serve what is ready and toss what is burnt. Then look once and start cooking.</code> <button class="tiny" type="button" data-copy="oc-prompt">copy</button></p>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    <p id="expiry"></p>
+  </footer>
+</main>
+<script type="module" src="/static/kitchen.js"></script>
+</body>
+</html>
