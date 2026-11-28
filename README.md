@@ -98,6 +98,19 @@ uv run cook.py <site>/r/<room>/mcp --shift 180 --think 3
 
 `--think` is the pause before each tool call, to stand in for a slow model. `--poll` uses `events/poll` in place of push streams. The server also serves the script at `/cook.py`, and each room's page shows the full command for that room.
 
+## Development
+
+The scripts in `dev/` are the ones the kitchen was tested and filmed with.
+
+- `wire_check.py` checks the protocol and the game rules over raw MCP. It needs no MCP client and takes about a minute: `uv run --with-requirements requirements.txt dev/wire_check.py`.
+- `stage.py` stages a scene in-process and screenshots the page with headless Chrome.
+- `shift.py` watches a room for a shift, presses the festival bus at set times, and writes a report from the room's wire log.
+- `scene.sh` starts the cooks for a demo scene on a Space: one cook, two, four, a fast-agent and opencode pair, or a cook that polls.
+- `e2e.py` and `space_check.py` check fast-agent's client against a local server and against a Space. They need a fast-agent build with push.
+- `deploy.sh` saves a Space's run log, then uploads `HEAD` to it.
+
+Lint with `uv run ruff check --config ruff.toml .` and format with `uv run ruff format --config ruff.toml .`.
+
 ## Deploy to a Hugging Face Space
 
 Create a Docker Space and upload `app.py`, `cook.py`, `static/`, `requirements.txt`, `Dockerfile` and this README. A room's MCP endpoint is then `https://<user>-<space>.hf.space/r/<room>/mcp`.
