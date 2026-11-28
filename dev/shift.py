@@ -1,10 +1,11 @@
 """Watch one room for a shift and report what the cooks did. Needs only the standard library.
 
-    python dev/shift.py <room url> <seconds> <out.json> [--bus 60,210]
+    python dev/shift.py <room url> <seconds> <out.json> [--bus 60,210] [--after 0]
 
 It prints each change of state, saves the room's wire log beside the report as .jsonl, and
 writes the report as JSON. --bus presses the festival bus at those seconds into the shift, so
-runs with different cooks get the same rush. Start the cooks yourself.
+runs with different cooks get the same rush. --after skips the wire log up to that entry, for
+a room an earlier run used. Start the cooks yourself.
 """
 
 import argparse
@@ -19,6 +20,7 @@ parser.add_argument("room")
 parser.add_argument("seconds", type=float)
 parser.add_argument("out")
 parser.add_argument("--bus", default="")
+parser.add_argument("--after", type=int, default=0)
 args = parser.parse_args()
 ROOM = args.room.rstrip("/")
 buses = sorted(float(s) for s in args.bus.split(",") if s)
@@ -44,7 +46,7 @@ while (elapsed := time.monotonic() - start) < args.seconds:
         print(f"{elapsed:5.0f}s bus:", call("/happening", {"kind": "bus"}).get("text"), flush=True)
     try:
         state = call("/state")
-        after = entries[-1]["seq"] if entries else 0
+        after = entries[-1]["seq"] if entries else args.after
         entries += call(f"/log?after={after}")["entries"]
     except OSError as exc:
         print(f"{elapsed:5.0f}s fetch failed: {exc!r}"[:100], flush=True)

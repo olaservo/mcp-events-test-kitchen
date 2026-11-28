@@ -54,8 +54,8 @@ def short(model: str) -> str:
     return re.split(r"[:?]", model.removeprefix("hf."))[0].rsplit("/", 1)[-1]
 
 
-def read_plan(path: str) -> list[list[tuple[str, str, int]]]:
-    takes: list[list[tuple[str, str, int]]] = [[]]
+def read_plan(path: str) -> list[list[tuple[str, str, int | None]]]:
+    takes: list[list[tuple[str, str, int | None]]] = [[]]
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line.startswith("#"):
@@ -64,8 +64,13 @@ def read_plan(path: str) -> list[list[tuple[str, str, int]]]:
             takes.append([])
             continue
         scene, model, *minutes = line.split()
-        takes[-1].append((scene, model, int(minutes[0]) if minutes else args.minutes))
+        takes[-1].append((scene, model, int(minutes[0]) if minutes else None))
     return [take for take in takes if take]
+
+
+def length(take: list[tuple[str, str, int | None]]) -> int:
+    """A take lasts the minutes one of its lines gives, or --minutes when none does."""
+    return max((m for _, _, m in take if m), default=args.minutes)
 
 
 def wall(rooms: list[dict]) -> str:
@@ -118,13 +123,13 @@ def is_open(url: str) -> bool:
 bash = shutil.which("bash")
 takes = read_plan(args.plan)
 OUT.mkdir(parents=True, exist_ok=True)
-total = sum(args.lead + max(m for _, _, m in take) * 60 + args.gap for take in takes) / 60 + 1.5
+total = sum(args.lead + length(take) * 60 + args.gap for take in takes) / 60 + 1.5
 print(f"{len(takes)} takes, about {total:.0f} minutes. Output in {OUT}", flush=True)
 rows = []
 
 for number, take in enumerate(takes, 1):
     rooms = []
-    minutes = max(m for _, _, m in take)
+    minutes = length(take)
     for index, (scene, model, _) in enumerate(take):
         tail = f"-{number:02d}{'abcdef'[index] if len(take) > 1 else ''}"
         slug = re.sub(r"[^a-z0-9]+", "-", short(model).lower()).strip("-")
@@ -140,6 +145,14 @@ for number, take in enumerate(takes, 1):
             }
         )
     print(f"\ntake {number}: " + ", ".join(room["label"] for room in rooms), flush=True)
+
+    # A room that an earlier run used still has that run's totals, feed and wire log. Start a
+    # fresh day, and note where the wire log ends so the report covers this take only.
+    for room in rooms:
+        fresh = urllib.request.Request(room["url"] + "/reset", method="POST")
+        urllib.request.urlopen(fresh, timeout=20).close()
+        with urllib.request.urlopen(room["url"] + "/log", timeout=20) as response:
+            room["after"] = max((e["seq"] for e in json.load(response)["entries"]), default=0)
 
     page = rooms[0]["url"]
     if len(rooms) > 1:
@@ -171,6 +184,7 @@ for number, take in enumerate(takes, 1):
     for room in rooms:
         watch = [sys.executable, str(DEV / "shift.py"), room["url"], str(seconds)]
         watch += [str(room["work"] / "report.json"), "--bus", args.bus]
+        watch += ["--after", str(room["after"])]
         with open(room["work"] / "shift.log", "w", encoding="utf-8") as log:
             watchers.append(subprocess.Popen(watch, stdout=log, stderr=subprocess.STDOUT))
     for watcher in watchers:
