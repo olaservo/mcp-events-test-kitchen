@@ -5,3 +5,4 @@ __pycache__/
 fastagent.secrets.yaml
 fastagent.jsonl
 NOTES.md
+space-logs/

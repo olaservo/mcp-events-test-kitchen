@@ -28,6 +28,7 @@ import httpx
 
 EVENT_TYPES = ["diner.customer", "kitchen.timer", "town.happening"]
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+CLIENT_INFO = {"name": "stand-in-cook", "version": "1"}
 GREETINGS = [
     "Welcome in, {name}! One {dish} coming up.",
     "Evening, {name}. {dish}, was it? Sit tight.",
@@ -56,6 +57,7 @@ class Kitchen:
         await self.http.aclose()
 
     async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        params = params | {"_meta": {"io.modelcontextprotocol/clientInfo": CLIENT_INFO}}
         body = {"jsonrpc": "2.0", "id": next(self.ids), "method": method, "params": params}
         async with self.http.stream("POST", self.url, json=body) as response:
             response.raise_for_status()

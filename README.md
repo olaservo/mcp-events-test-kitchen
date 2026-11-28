@@ -65,7 +65,7 @@ uv run --with-requirements requirements.txt app.py --port 7860
 
 It needs Python 3.12 or later. Open http://127.0.0.1:7860/ to be shown to a room. `GAME_SPEED=2` makes everything happen twice as fast.
 
-The server prints every MCP message and every line of the story to stdout, each with its room name. On a Space these are in the Logs tab. `--log-heartbeats` adds heartbeats and empty polls.
+The server prints every MCP message and every line of the story to stdout, each with its room name. On a Space these are in the Logs tab. It also prints the name and version each client gives the first time it speaks in a room, and one line of totals when a shift ends. `--log-heartbeats` adds heartbeats and empty polls.
 
 ## Hire a cook
 

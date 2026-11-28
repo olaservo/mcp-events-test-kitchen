@@ -28,6 +28,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 import uvicorn
+from mcp.server.context import ServerRequestContext
 from mcp.server.extension import Extension, MethodBinding
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -35,6 +36,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from mcp.shared.subscriptions import SUBSCRIPTION_ID_META_KEY
 from mcp_types import (
+    CLIENT_INFO_META_KEY,
     INVALID_PARAMS,
     Notification,
     PaginatedRequestParams,
@@ -280,6 +282,7 @@ EVENT_HISTORY = 200
 FEED_SIZE = 14
 EFFECTS_SIZE = 30
 LOG_SIZE = 300
+CLIENTS_LOGGED = 20
 
 
 @dataclass
@@ -328,6 +331,10 @@ class Game:
     # Occurrences sent on push streams and returned by polls, per event type.
     pushed: dict[str, int] = field(default_factory=dict)
     polled: dict[str, int] = field(default_factory=dict)
+    # Tool calls made and refused, and the clients that have connected, for the server's log.
+    calls: int = 0
+    refused: int = 0
+    clients: list[str] = field(default_factory=list)
     # MCP messages to and from the cook, for the wire log on the page.
     wire_log: list[dict[str, Any]] = field(default_factory=list)
     log_count: int = 0
@@ -493,13 +500,33 @@ class Game:
             station.clear()
         self.note("chef", "The cook hangs up the apron. The diner is closed.")
         self.fx("close")
+        # One line for the server's log. The counts run since the room opened or was last reset.
+        tally = {
+            "served": self.served,
+            "tips": self.tips,
+            "left_sad": self.left_sad,
+            "tossed": self.pile,
+            "calls": self.calls,
+            "refused": self.refused,
+            "pushed": sum(self.pushed.values()),
+            "polled": sum(self.polled.values()),
+            "clients": self.clients,
+        }
+        logger.info("%s shift over %s", self.name, json.dumps(tally, ensure_ascii=False))
+
+    def meet(self, name: str, version: str, protocol: str) -> None:
+        """Log a client the first time it speaks in this room."""
+        client = f"{name[:60]} {version[:30]} ({protocol[:20]})"
+        if client not in self.clients and len(self.clients) < CLIENTS_LOGGED:
+            self.clients.append(client)
+            logger.info("%s client %s", self.name, json.dumps(client, ensure_ascii=False))
 
     def reset(self, now: float) -> None:
         """Start a fresh day. Event cursors and open streams carry on."""
         self.customers.clear()
         for station in self.stations:
             station.clear()
-        self.served = self.tips = self.left_sad = self.pile = 0
+        self.served = self.tips = self.left_sad = self.pile = self.calls = self.refused = 0
         self.chef_says, self.rain_until = "", 0.0
         self.said.clear()
         self.next_arrival, self.next_happening = now + _secs(5), 0.0
@@ -918,6 +945,24 @@ mcp = MCPServer(
 )
 
 
+async def note_client(ctx: ServerRequestContext, call_next: Callable[..., Awaitable[Any]]) -> Any:
+    """Log which client is cooking. Older clients name themselves in initialize only."""
+    game = _room.get(None)
+    params = ctx.params or {}
+    if ctx.method == "initialize":
+        info, protocol = params.get("clientInfo"), params.get("protocolVersion")
+    else:
+        meta = params.get("_meta")
+        info = meta.get(CLIENT_INFO_META_KEY) if isinstance(meta, dict) else None
+        protocol = ctx.protocol_version
+    if game is not None and isinstance(info, dict) and info.get("name"):
+        game.meet(str(info["name"]), str(info.get("version")), str(protocol))
+    return await call_next(ctx)
+
+
+mcp.middleware.append(note_client)
+
+
 # ---------------------------------------------------------------------------
 # MCP: the cook's tools
 # ---------------------------------------------------------------------------
@@ -932,9 +977,11 @@ def wired[**P, R](tool: Callable[P, R]) -> Callable[P, R]:
     def call(*args: P.args, **kwargs: P.kwargs) -> R:
         game = here()
         game.log("recv", "tools/call", name=name, arguments=kwargs)
+        game.calls += 1
         try:
             result = tool(*args, **kwargs)
         except ToolError as exc:
+            game.refused += 1
             game.log("send", "tools/call result", name=name, isError=True, text=str(exc))
             raise
         shown = result if isinstance(result, str) else "(the state of the diner)"
