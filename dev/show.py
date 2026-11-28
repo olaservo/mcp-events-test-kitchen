@@ -30,6 +30,7 @@ import sys
 import time
 import urllib.request
 import webbrowser
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEV = Path(__file__).resolve().parent
@@ -159,6 +160,7 @@ for number, take in enumerate(takes, 1):
         file = OUT / f"take-{number:02d}.html"
         file.write_text(wall(rooms), encoding="utf-8")
         page = file.as_uri()
+    shown_at = datetime.now(UTC).isoformat(timespec="seconds")
     if not args.no_browser:
         webbrowser.open(page)
     time.sleep(args.lead)
@@ -196,6 +198,7 @@ for number, take in enumerate(takes, 1):
         except OSError:
             report = {}
         row = {"take": number, "scene": room["scene"], "model": short(room["model"])}
+        row |= {"room": room["name"], "shown_at": shown_at}
         for key in ("served", "tossed", "flies", "refused", "says", "says_naming_a_cook"):
             row[key] = report.get(key)
         row["cooked_per_served"] = report.get("cook_calls_per_dish_served")

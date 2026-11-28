@@ -108,6 +108,7 @@ The scripts in `dev/` are the ones the kitchen was tested and filmed with.
 - `scene.sh` starts the cooks for a demo scene on a Space: one cook, two, four, a fast-agent and opencode pair, or a cook that polls.
 - `show.py` plays a list of scenes on a Space one after another for a screen recording, and keeps each room's logs and report under `runs/`.
 - `keep.py` adds to that folder each cook's session as a trace, token totals, and the Space's run log.
+- `cues.py` lists what happened in each room against the clock of a screen recording, to find moments when editing.
 - `e2e.py` and `space_check.py` check fast-agent's client against a local server and against a Space. They need a fast-agent build with push.
 - `deploy.sh` saves a Space's run log, then uploads `HEAD` to it.
 
