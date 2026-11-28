@@ -13,20 +13,23 @@
 # It prints the room's link, starts the cooks and returns. The cooks stop by themselves after
 # the given minutes (default 8). Set FAST_AGENT_CHECKOUT to a fast-agent checkout with push
 # support, such as olaservo/fast-agent on feat/mcp-events-push. opencode cooks need opencode 2.4
-# or later, signed in to a provider that has $OPENCODE_MODEL.
+# or later, signed in to a provider that has $OPENCODE_MODEL. Set COOK_MODEL to change the model
+# and SCENE_WORK to keep the cooks' logs and sessions somewhere other than the temp folder.
 
 SITE="${KITCHEN_SITE:-https://olaservo-mcp-events-test-kitchen.hf.space}"
 FAST_AGENT="${FAST_AGENT_CHECKOUT:?set FAST_AGENT_CHECKOUT to a fast-agent checkout with push support}"
 RELEASED="${FAST_AGENT_RELEASE:-0.10.69}"
-# GLM-5.3-Flash cooks talked to each other the most in testing. opencode's Hugging Face list
-# does not have it, so the opencode cook uses DeepSeek.
+# GLM-5.3-Flash cooks talked to each other the most in testing. The opencode cook uses the same
+# model through opencode's Hugging Face provider, which takes no provider suffix.
 MODEL="${COOK_MODEL:-hf.zai-org/GLM-5.3-Flash:baseten}"
-OPENCODE_MODEL="${OPENCODE_MODEL:-huggingface/deepseek-ai/DeepSeek-V4-Flash}"
+BARE="${MODEL#hf.}"
+BARE="${BARE%%[:?]*}"
+OPENCODE_MODEL="${OPENCODE_MODEL:-huggingface/$BARE}"
 
 SCENE="${1:?scene: solo, duo, crowd, mixed or poll}"
 ROOM="${2:-$SCENE-$((RANDOM % 90 + 10))}"
 MINUTES="${3:-8}"
-WORK="${TMPDIR:-/tmp}/kitchen-scene-$ROOM"
+WORK="${SCENE_WORK:-${TMPDIR:-/tmp}/kitchen-scene-$ROOM}"
 mkdir -p "$WORK"
 
 cat > "$WORK/cook.yaml" <<EOF
