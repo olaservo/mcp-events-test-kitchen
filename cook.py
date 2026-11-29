@@ -4,6 +4,8 @@
 # ///
 """A scripted stand-in cook. It speaks raw MCP over HTTP, with no model and no MCP SDK.
 
+It speaks protocol revision 2026-07-28, the first that the Events extension is defined for.
+
 It opens an events/stream for each event type, waits to be woken by a pushed event, then
 plays a turn with the tools the way the server instructions describe.
 
@@ -27,8 +29,19 @@ from typing import Any
 import httpx
 
 EVENT_TYPES = ["diner.customer", "kitchen.timer", "town.happening"]
-HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-CLIENT_INFO = {"name": "stand-in-cook", "version": "1"}
+PROTOCOL = "2026-07-28"
+EVENTS_EXTENSION = "io.modelcontextprotocol/events"
+HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+    "MCP-Protocol-Version": PROTOCOL,
+}
+# Every request says which protocol it speaks, who is asking and what the client supports.
+META = {
+    "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+    "io.modelcontextprotocol/clientInfo": {"name": "stand-in-cook", "version": "1"},
+    "io.modelcontextprotocol/clientCapabilities": {"extensions": {EVENTS_EXTENSION: {}}},
+}
 GREETINGS = [
     "Welcome in, {name}! One {dish} coming up.",
     "Evening, {name}. {dish}, was it? Sit tight.",
@@ -56,11 +69,26 @@ class Kitchen:
     async def close(self) -> None:
         await self.http.aclose()
 
+    def message(self, method: str, params: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+        """A request and the headers that mirror it. Mcp-Name is the tool or event it names."""
+        headers = {"Mcp-Method": method}
+        if "name" in params:
+            headers["Mcp-Name"] = params["name"]
+        params = params | {"_meta": META}
+        return {"jsonrpc": "2.0", "id": next(self.ids), "method": method, "params": params}, headers
+
+    async def discover(self) -> None:
+        """A client must not send events requests to a server that has not advertised them."""
+        found = await self.request("server/discover", {})
+        if EVENTS_EXTENSION not in found.get("capabilities", {}).get("extensions", {}):
+            raise SystemExit(f"{self.url} does not offer the Events extension.")
+
     async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        params = params | {"_meta": {"io.modelcontextprotocol/clientInfo": CLIENT_INFO}}
-        body = {"jsonrpc": "2.0", "id": next(self.ids), "method": method, "params": params}
-        async with self.http.stream("POST", self.url, json=body) as response:
-            response.raise_for_status()
+        body, headers = self.message(method, params)
+        async with self.http.stream("POST", self.url, json=body, headers=headers) as response:
+            # A refused request can come back as an HTTP error that still carries a JSON-RPC error.
+            if "json" not in response.headers.get("content-type", ""):
+                response.raise_for_status()
             async for message in _messages(response):
                 if message.get("id") == body["id"]:
                     if "error" in message:
@@ -81,14 +109,11 @@ class Kitchen:
             params: dict[str, Any] = {"name": name}
             if name in self.cursors:
                 params["cursor"] = self.cursors[name]
-            body = {
-                "jsonrpc": "2.0",
-                "id": next(self.ids),
-                "method": "events/stream",
-                "params": params,
-            }
+            body, headers = self.message("events/stream", params)
             try:
-                async with self.http.stream("POST", self.url, json=body) as response:
+                async with self.http.stream(
+                    "POST", self.url, json=body, headers=headers
+                ) as response:
                     response.raise_for_status()
                     async for message in _messages(response):
                         frame = message.get("params", {})
@@ -189,6 +214,7 @@ async def take_turn(kitchen: Kitchen, think: float, greeted: set[str], soothed: 
 
 async def run_cook(url: str, shift: float | None, think: float, use_poll: bool) -> None:
     kitchen = Kitchen(url)
+    await kitchen.discover()
     wakes: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     listen = kitchen.poll if use_poll else kitchen.stream
     listeners = [asyncio.create_task(listen(name, wakes)) for name in EVENT_TYPES]
@@ -203,7 +229,7 @@ async def run_cook(url: str, shift: float | None, think: float, use_poll: bool) 
                     events.append(wakes.get_nowait())
                 for event in events:
                     what = event["data"].get("kind") or event["data"].get("state")
-                    print(f"woken by {event['name']} #{event.get('cursor')} ({what})")
+                    print(f"woken by {event['name']} {event['eventId']} ({what})")
                 await take_turn(kitchen, think, greeted, soothed)
     except TimeoutError:
         print("Shift over.")

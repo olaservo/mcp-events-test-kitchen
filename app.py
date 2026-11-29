@@ -22,7 +22,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -34,9 +34,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
+from mcp.shared.inbound import MCP_NAME_HEADER, decode_header_value
 from mcp.shared.subscriptions import SUBSCRIPTION_ID_META_KEY
 from mcp_types import (
     CLIENT_INFO_META_KEY,
+    HEADER_MISMATCH,
     INVALID_PARAMS,
     Notification,
     PaginatedRequestParams,
@@ -44,6 +46,7 @@ from mcp_types import (
     RequestParams,
     Result,
 )
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -91,6 +94,7 @@ class PollEventsRequestParams(RequestParams):
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     cursor: str | None = None
+    max_age_ms: int | None = Field(default=None, alias="maxAgeMs")
     max_events: int | None = Field(default=None, alias="maxEvents")
 
 
@@ -107,6 +111,7 @@ class StreamEventsRequestParams(RequestParams):
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     cursor: str | None = None
+    max_age_ms: int | None = Field(default=None, alias="maxAgeMs")
     heartbeat_ms: int | None = Field(default=None, alias="heartbeatMs")
 
 
@@ -268,13 +273,14 @@ class StoredEvent:
     timestamp: str
     data: dict[str, Any]
 
-    def to_occurrence(self) -> EventOccurrence:
+    def to_occurrence(self, pushed: bool = True) -> EventOccurrence:
+        """A pushed occurrence carries its cursor. A poll result carries one cursor for them all."""
         return EventOccurrence(
             event_id=self.event_id,
             name=self.name,
             timestamp=self.timestamp,
             data=self.data,
-            cursor=str(self.seq),
+            cursor=str(self.seq) if pushed else None,
         )
 
 
@@ -798,7 +804,15 @@ MAX_HEARTBEAT_MS = 30_000
 NEXT_POLL_MS = 3_000
 
 
-def _check_name(name: str) -> None:
+def _check_name(ctx: Any, name: str) -> None:
+    """Refuse a request whose Mcp-Name header is not its event name, or whose event is unknown."""
+    if ctx.request is not None:
+        header = decode_header_value(ctx.request.headers.get(MCP_NAME_HEADER))
+        if header != name:
+            raise MCPError(
+                HEADER_MISMATCH,
+                f"{MCP_NAME_HEADER} header does not match the request body's 'name' parameter",
+            )
     if name not in EVENT_NAMES:
         raise MCPError(EVENTS_NOT_FOUND, "NotFound", {"kind": "event"})
 
@@ -814,8 +828,11 @@ def _events_after(game: Game, name: str, position: int) -> tuple[list[StoredEven
 
 
 def _start_position(
-    game: Game, name: str, cursor: str | None
+    game: Game, name: str, cursor: str | None, max_age_ms: int | None
 ) -> tuple[list[StoredEvent], int, bool]:
+    """Where a poll or a stream starts: after the cursor, or later when maxAgeMs rules that out."""
+    if max_age_ms is not None and max_age_ms < 0:
+        raise MCPError(INVALID_PARAMS, f"Invalid maxAgeMs: {max_age_ms}")
     if cursor is None:
         return [], game.totals.get(name, 0), False
     try:
@@ -824,7 +841,14 @@ def _start_position(
         raise MCPError(INVALID_PARAMS, f"Invalid cursor: {cursor!r}") from exc
     if position < 0:
         raise MCPError(INVALID_PARAMS, f"Invalid cursor: {cursor!r}")
-    return _events_after(game, name, position)
+    events, position, truncated = _events_after(game, name, position)
+    if max_age_ms is not None:
+        floor = datetime.now(UTC) - timedelta(milliseconds=max_age_ms)
+        fresh = [ev for ev in events if datetime.fromisoformat(ev.timestamp) >= floor]
+        if len(fresh) < len(events):
+            position = events[len(events) - len(fresh) - 1].seq
+            events, truncated = fresh, True
+    return events, position, truncated
 
 
 async def list_events(ctx: Any, params: PaginatedRequestParams) -> ListEventsResult:
@@ -833,12 +857,14 @@ async def list_events(ctx: Any, params: PaginatedRequestParams) -> ListEventsRes
 
 
 async def poll_events(ctx: Any, params: PollEventsRequestParams) -> PollEventsResult:
-    _check_name(params.name)
+    _check_name(ctx, params.name)
     if params.max_events is not None and params.max_events < 1:
         raise MCPError(INVALID_PARAMS, f"Invalid maxEvents: {params.max_events}")
     game = here()
     game.chef_seen_at = time.monotonic()
-    events, position, truncated = _start_position(game, params.name, params.cursor)
+    events, position, truncated = _start_position(
+        game, params.name, params.cursor, params.max_age_ms
+    )
     has_more = False
     if params.max_events and len(events) > params.max_events:
         events, has_more = events[: params.max_events], True
@@ -851,11 +877,14 @@ async def poll_events(ctx: Any, params: PollEventsRequestParams) -> PollEventsRe
         name=params.name,
         cursor=str(cursor),
         truncated=truncated,
-        events=[ev.to_occurrence().model_dump(by_alias=True, exclude_none=True) for ev in events],
+        events=[
+            ev.to_occurrence(pushed=False).model_dump(by_alias=True, exclude_none=True)
+            for ev in events
+        ],
         quiet=not events,
     )
     return PollEventsResult(
-        events=[ev.to_occurrence() for ev in events],
+        events=[ev.to_occurrence(pushed=False) for ev in events],
         cursor=str(cursor),
         truncated=truncated,
         has_more=has_more,
@@ -864,7 +893,7 @@ async def poll_events(ctx: Any, params: PollEventsRequestParams) -> PollEventsRe
 
 
 async def stream_events(ctx: Any, params: StreamEventsRequestParams) -> StreamEventsResult:
-    _check_name(params.name)
+    _check_name(ctx, params.name)
     game = here()
     heartbeat_ms = max(1_000, min(params.heartbeat_ms or DEFAULT_HEARTBEAT_MS, MAX_HEARTBEAT_MS))
     meta = {SUBSCRIPTION_ID_META_KEY: ctx.request_id}
@@ -879,7 +908,9 @@ async def stream_events(ctx: Any, params: StreamEventsRequestParams) -> StreamEv
 
     # Take the wake-up event before reading, so an event during a send is not missed.
     changed = game.changed
-    events, position, truncated = _start_position(game, params.name, params.cursor)
+    events, position, truncated = _start_position(
+        game, params.name, params.cursor, params.max_age_ms
+    )
     game.stream_count += 1
     stream_id = game.stream_count
     game.open_streams[stream_id] = params.name
@@ -930,10 +961,12 @@ class KitchenEvents(Extension):
     identifier = EVENTS_EXTENSION
 
     def methods(self) -> list[MethodBinding]:
+        # The extension is defined for protocol revision 2026-07-28 and later.
+        modern = frozenset(MODERN_PROTOCOL_VERSIONS)
         return [
-            MethodBinding("events/list", PaginatedRequestParams, list_events),
-            MethodBinding("events/poll", PollEventsRequestParams, poll_events),
-            MethodBinding("events/stream", StreamEventsRequestParams, stream_events),
+            MethodBinding("events/list", PaginatedRequestParams, list_events, modern),
+            MethodBinding("events/poll", PollEventsRequestParams, poll_events, modern),
+            MethodBinding("events/stream", StreamEventsRequestParams, stream_events, modern),
         ]
 
 

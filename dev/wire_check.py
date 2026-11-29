@@ -23,7 +23,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from cook import Kitchen, ToolFailed  # noqa: E402
+from cook import EVENTS_EXTENSION, Kitchen, ToolFailed  # noqa: E402
 
 SERVER = "http://127.0.0.1:8795"
 BASE = SERVER + "/r/wire-check"
@@ -94,6 +94,11 @@ async def main() -> None:
     check("bus seats nobody while closed", not state()["customers"])
     check("the unpushed event is marked in the feed", state()["feed"][-1].get("streams") == 0)
 
+    found = await kitchen.request("server/discover", {})
+    check(
+        "server/discover advertises the Events extension",
+        EVENTS_EXTENSION in found["capabilities"]["extensions"],
+    )
     listed = await kitchen.request("events/list", {})
     check(
         "events/list offers poll and push",
@@ -101,6 +106,36 @@ async def main() -> None:
     )
     polled = await kitchen.request("events/poll", {"name": "town.happening", "cursor": "0"})
     check("events/poll from cursor 0 returns the bus", polled["events"][0]["data"]["kind"] == "bus")
+    check(
+        "a polled event leaves the cursor to the result",
+        "cursor" not in polled["events"][0] and polled["cursor"],
+    )
+    town = {"name": "town.happening", "cursor": "0"}
+    aged = await kitchen.request("events/poll", town | {"maxAgeMs": 0})
+    check(
+        "maxAgeMs skips older events and says so",
+        not aged["events"] and aged["truncated"] and aged["cursor"] == polled["cursor"],
+    )
+    recent = await kitchen.request("events/poll", town | {"maxAgeMs": 600_000})
+    check(
+        "maxAgeMs keeps the recent ones",
+        len(recent["events"]) == len(polled["events"]) and not recent["truncated"],
+    )
+    body, headers = kitchen.message("events/poll", {"name": "town.happening"})
+    for what, sent in (("a wrong", {"Mcp-Name": "kitchen.timer"}), ("no", {})):
+        sent = sent | {"Mcp-Method": headers["Mcp-Method"]}
+        refused = await kitchen.http.post(kitchen.url, json=body, headers=sent)
+        check(
+            f"a poll with {what} Mcp-Name header is refused",
+            refused.status_code == 400 and refused.json()["error"]["code"] == -32020,
+        )
+    # A request that states no protocol version is taken to be from before 2026-07-28.
+    old = httpx.post(
+        kitchen.url,
+        json={"jsonrpc": "2.0", "id": 1, "method": "events/poll", "params": town},
+        headers={"Accept": "application/json, text/event-stream"},
+    )
+    check("an older protocol version has no events methods", "-32601" in old.text)
     try:
         await kitchen.request("events/poll", {"name": "no.such.event"})
         check("unknown event type is refused", False)
@@ -218,8 +253,8 @@ async def main() -> None:
     # Heartbeats: a stream of a quiet event type still gets them while other types are busy.
     async def quiet_stream() -> None:
         params = {"name": "town.happening", "heartbeatMs": 3000}
-        body = {"jsonrpc": "2.0", "id": next(kitchen.ids), "method": "events/stream"}
-        async with kitchen.http.stream("POST", kitchen.url, json=body | {"params": params}) as r:
+        body, headers = kitchen.message("events/stream", params)
+        async with kitchen.http.stream("POST", kitchen.url, json=body, headers=headers) as r:
             async for _ in r.aiter_lines():
                 pass
 
