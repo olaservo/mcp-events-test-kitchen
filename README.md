@@ -11,8 +11,11 @@ short_description: A cozy diner where an AI cook is woken by MCP Events
 
 # MCP Events Test Kitchen
 
+[![MCP Events Test Kitchen. Watch the demo video.](static/thumbnail.png)](https://youtu.be/8r3X15SDKzw)
+
 **Play it live: https://olaservo-mcp-events-test-kitchen.hf.space/**
 
+- Demo video: https://youtu.be/8r3X15SDKzw
 - Short link: https://canimcp.io/kitchen
 - Hugging Face Space: https://huggingface.co/spaces/olaservo/mcp-events-test-kitchen
 - A room's page: `https://olaservo-mcp-events-test-kitchen.hf.space/r/<room>`
