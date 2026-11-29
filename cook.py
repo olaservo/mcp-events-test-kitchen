@@ -24,6 +24,7 @@ import contextlib
 import itertools
 import json
 import random
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -153,7 +154,13 @@ async def _messages(response: httpx.Response):
             yield json.loads(line[5:])
 
 
-async def take_turn(kitchen: Kitchen, think: float, greeted: set[str], soothed: set[str]) -> None:
+async def take_turn(
+    kitchen: Kitchen,
+    think: float,
+    greeted: set[str],
+    soothed: set[str],
+    show: Callable[[str], None] = print,
+) -> None:
     async def act(name: str, **arguments: Any) -> str:
         await asyncio.sleep(think)
         try:
@@ -161,7 +168,7 @@ async def take_turn(kitchen: Kitchen, think: float, greeted: set[str], soothed: 
         except ToolFailed as exc:
             text = f"refused: {exc}"
         shown = "" if name == "look" else f" -> {text}"
-        print(f"  {name}({', '.join(f'{k}={v!r}' for k, v in arguments.items())}){shown}")
+        show(f"  {name}({', '.join(f'{k}={v!r}' for k, v in arguments.items())}){shown}")
         return text
 
     view = json.loads(await act("look"))
@@ -212,7 +219,14 @@ async def take_turn(kitchen: Kitchen, think: float, greeted: set[str], soothed: 
             break
 
 
-async def run_cook(url: str, shift: float | None, think: float, use_poll: bool) -> None:
+async def run_cook(
+    url: str,
+    shift: float | None,
+    think: float,
+    use_poll: bool,
+    show: Callable[[str], None] = print,
+) -> None:
+    """Cook for a shift. show is given each line of what the cook does."""
     kitchen = Kitchen(url)
     await kitchen.discover()
     wakes: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -220,7 +234,7 @@ async def run_cook(url: str, shift: float | None, think: float, use_poll: bool) 
     listeners = [asyncio.create_task(listen(name, wakes)) for name in EVENT_TYPES]
     greeted: set[str] = set()
     soothed: set[str] = set()
-    print(f"Cooking at {url} by {'poll' if use_poll else 'push'}. Ctrl-C to hang up the apron.")
+    show(f"Cooking at {url} by {'poll' if use_poll else 'push'}. Ctrl-C to hang up the apron.")
     try:
         async with asyncio.timeout(shift):
             while True:
@@ -229,10 +243,10 @@ async def run_cook(url: str, shift: float | None, think: float, use_poll: bool) 
                     events.append(wakes.get_nowait())
                 for event in events:
                     what = event["data"].get("kind") or event["data"].get("state")
-                    print(f"woken by {event['name']} {event['eventId']} ({what})")
-                await take_turn(kitchen, think, greeted, soothed)
+                    show(f"woken by {event['name']} {event['eventId']} ({what})")
+                await take_turn(kitchen, think, greeted, soothed, show)
     except TimeoutError:
-        print("Shift over.")
+        show("Shift over.")
     finally:
         for task in listeners:
             task.cancel()

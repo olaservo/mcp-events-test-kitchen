@@ -318,6 +318,17 @@ async def main() -> None:
     check("nobody is counted as left hungry for it", state()["stats"]["left_sad"] == 0)
     await kitchen.close()
 
+    # A visitor calls in the stand-in cook, which the server runs against the room's own endpoint.
+    check("no stand-in cook to start with", state()["stand_in"]["left_s"] == 0)
+    check("a stand-in cook can be called in", httpx.post(BASE + "/stand-in").status_code == 200)
+    check("a second one is refused", httpx.post(BASE + "/stand-in").status_code == 409)
+    await until(lambda: state()["chef_streams"] == 3, "the stand-in opens three streams")
+    check("the stand-in opens the diner", state()["open"] and state()["stand_in"]["left_s"] > 0)
+    await until(lambda: state()["stats"]["served"] > 0, "the stand-in serves someone", 30)
+    check("the stand-in serves a customer", state()["stats"]["served"] > 0)
+    await until(lambda: state()["chef_streams"] == 0, "the stand-in goes home", 40)
+    check("the stand-in goes home after its shift", state()["stand_in"]["left_s"] == 0)
+
     # The house holds three rooms in this run, and sweeps the ones nobody visits.
     for name in ("other-room", "sweep-me"):
         httpx.get(SERVER + f"/r/{name}/state")
@@ -347,6 +358,8 @@ server = subprocess.Popen(
         GAME_SPEED="6",
         MAX_ROOMS="3",
         ROOM_IDLE_S="8",
+        STAND_IN_S="25",
+        STAND_IN_THINK_S="0.3",
         HAPPENING_EVERY_S="100000,100000",
     ),
     stdout=subprocess.DEVNULL,

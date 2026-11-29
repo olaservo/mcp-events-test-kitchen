@@ -160,6 +160,7 @@ button:active { transform: translate(2px, 3px); box-shadow: 0 0 0 var(--ink); }
 button:focus-visible { outline: 3px solid var(--tomato); outline-offset: 3px; }
 button:disabled { opacity: .5; cursor: default; transform: none; box-shadow: 1px 1px 0 var(--ink); }
 button.main { background: var(--tomato); color: #fffaf0; }
+button[hidden] { display: none; }
 button svg { width: 1.45rem; height: 1.45rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 button.tiny { font-size: .95rem; padding: .05rem .6rem .1rem; box-shadow: 1px 2px 0 var(--ink); border-width: 2px; vertical-align: baseline; }
 

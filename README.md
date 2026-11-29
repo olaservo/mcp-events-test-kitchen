@@ -35,7 +35,7 @@ Rooms live in memory. A room nobody is watching or cooking in is swept after 4 h
 - **The kitchen.** Each pushed event flies to the cook as a paper slip with its event type on it, and the cook answers with tools.
 - **On the wire.** One card per event type shows whether a push stream is open, how many occurrences were pushed or polled, and the cursor. Below it is a log of the MCP messages in both directions: `events/stream`, the `notifications/events/*` frames, `events/poll`, and each `tools/call` with its result. Click a line for the full JSON.
 - **What's happening.** The same story in plain words. Each line is tagged with the event type that was emitted or the tool the cook called. An event emitted while no stream was open is marked as not pushed.
-- **Stir things up.** The doorbell seats a customer. The goose steals a ready dish. The festival bus seats up to three people. Rain makes everyone wait longer. A flicker pauses the pots. While the diner is closed nobody is seated, but the town still happens.
+- **Stir things up.** The doorbell seats a customer. The goose steals a ready dish. The festival bus seats up to three people. Rain makes everyone wait longer. A flicker pauses the pots. While the diner is closed nobody is seated, but the town still happens. While it is closed, the doorbell's place is taken by "Call in a stand-in cook", which starts the scripted cook on the server for five minutes.
 
 ## Events
 
@@ -97,6 +97,8 @@ uv run cook.py <site>/r/<room>/mcp --shift 180 --think 3
 ```
 
 `--think` is the pause before each tool call, to stand in for a slow model. `--poll` uses `events/poll` in place of push streams. The server also serves the script at `/cook.py`, and each room's page shows the full command for that room.
+
+The page's "Call in a stand-in cook" button runs the same script on the server, as a client of that room's own MCP endpoint, so the wire log shows the same traffic as a cook from outside. A room has one stand-in at a time. `STAND_IN_S` (default 300) is how long it stays, and `MAX_STAND_INS` (default 6) caps how many are on shift across all rooms.
 
 ## Development
 

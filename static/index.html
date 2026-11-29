@@ -86,6 +86,8 @@
       <section class="card sticky">
         <h2>Stir things up</h2>
         <div class="buttons">
+          <button class="main" type="button" id="stand-in" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13.500a4 4 0 0 1 .8-7.800 4.500 4.500 0 0 1 8.400 0A4 4 0 0 1 17 13.500V19H7ZM7 16h10"/></svg>Call in a stand-in cook</button>
           <button class="main" type="button" data-post="/bell">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 1 6 6v4l2 3H4l2-3v-4a6 6 0 0 1 6-6ZM10 19.500a2 2 0 0 0 4 0M12 2v2"/></svg>Ring the doorbell</button>
           <button type="button" data-happen="goose">
@@ -118,15 +120,15 @@
         <p>A cook is any MCP client that speaks the Events extension. It subscribes to this room's three event types, is woken by each one, and answers with tools.</p>
         <p>The official <a href="https://modelcontextprotocol.io/extensions/client-matrix" target="_blank" rel="noopener">extension support matrix</a> lists the clients that support Events. Three ways in:</p>
         <div class="tabs" role="tablist">
-          <button class="tiny" type="button" role="tab" data-tab="standin" aria-selected="true">stand-in</button>
-          <button class="tiny" type="button" role="tab" data-tab="fastagent" aria-selected="false">fast-agent</button>
+          <button class="tiny" type="button" role="tab" data-tab="fastagent" aria-selected="true">fast-agent</button>
           <button class="tiny" type="button" role="tab" data-tab="opencode" aria-selected="false">opencode</button>
+          <button class="tiny" type="button" role="tab" data-tab="standin" aria-selected="false">stand-in</button>
         </div>
-        <div class="recipe" id="tab-standin">
-          <p>A scripted cook with no model, over push streams. It needs <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+        <div class="recipe" id="tab-standin" hidden>
+          <p>A scripted cook with no model, over push streams. "Call in a stand-in cook" runs it on the server for a few minutes. To run it yourself you need <a href="https://docs.astral.sh/uv/">uv</a>.</p>
           <p><code id="standin"></code> <button class="tiny" type="button" data-copy="standin">copy</button></p>
         </div>
-        <div class="recipe" id="tab-fastagent" hidden>
+        <div class="recipe" id="tab-fastagent">
           <p>Start <a href="https://fast-agent.ai/">fast-agent</a> with a model and connect it to this room:</p>
           <p><code id="fa-connect"></code> <button class="tiny" type="button" data-copy="fa-connect">copy</button></p>
           <p>Pick the three event types with <code>/events select</code>, or subscribe to each. This is the first. Do the same for <code>kitchen.timer</code> and <code>town.happening</code>:</p>

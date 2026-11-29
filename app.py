@@ -55,6 +55,8 @@ from starlette.routing import Mount, Route
 from starlette.types import Receive, Scope, Send
 from starlette.staticfiles import StaticFiles
 
+import cook as stand_in_cook
+
 logger = logging.getLogger("kitchen")
 
 # ---------------------------------------------------------------------------
@@ -319,6 +321,8 @@ class Game:
     chef_seen_at: float = -1e9
     chef_says: str = ""
     chef_says_at: float = 0.0
+    # When the stand-in cook a visitor called in goes home.
+    stand_in_until: float = 0.0
     # When each recent thing was said, and what, for look to return as heard.
     said: list[tuple[float, str]] = field(default_factory=list)
     was_open: bool = False
@@ -1220,6 +1224,8 @@ async def http_state(request: Request, game: Game) -> Response:
     view["effects"] = game.effects
     view["boot"] = game.boot
     view["room_idle_s"] = ROOM_IDLE_S
+    left = max(0, round(game.stand_in_until - now)) if game.name in stand_ins else 0
+    view["stand_in"] = {"left_s": left, "shift_s": STAND_IN_S}
     return JSONResponse(view)
 
 
@@ -1267,6 +1273,46 @@ async def http_happening(request: Request, game: Game) -> Response:
     if refusal := _too_soon(game, kind, now):
         return refusal
     return JSONResponse({"text": game.happen(kind, now)})
+
+
+# A visitor with no Events client can call in the stand-in cook. The server runs cook.py as a
+# client of the room's own endpoint, so the wire log shows the same traffic as any other cook.
+# These are real seconds, not scaled by GAME_SPEED.
+STAND_IN_S = float(os.environ.get("STAND_IN_S", "300"))
+STAND_IN_THINK_S = float(os.environ.get("STAND_IN_THINK_S", "2"))
+MAX_STAND_INS = int(os.environ.get("MAX_STAND_INS", "6"))
+# The stand-in shifts under way, by room. main() sets where this server listens.
+stand_ins: dict[str, asyncio.Task[None]] = {}
+own_address = "http://127.0.0.1:7860"
+
+
+async def stand_in_shift(game: Game) -> None:
+    url = f"{own_address}/r/{game.name}/mcp"
+    try:
+        await stand_in_cook.run_cook(url, STAND_IN_S, STAND_IN_THINK_S, False, lambda line: None)
+    except (Exception, SystemExit) as exc:
+        logger.warning("%s stand-in cook stopped early: %r", game.name, exc)
+    finally:
+        stand_ins.pop(game.name, None)
+        game.stand_in_until = 0.0
+        logger.info("%s stand-in cook went home (%d on shift)", game.name, len(stand_ins))
+
+
+@in_room
+async def http_stand_in(request: Request, game: Game) -> Response:
+    if game.name in stand_ins:
+        return JSONResponse({"error": "A stand-in cook is already here."}, status_code=409)
+    if len(stand_ins) >= MAX_STAND_INS:
+        busy = {"error": "Every stand-in cook is busy just now. Try again in a few minutes."}
+        return JSONResponse(busy, status_code=503)
+    now = time.monotonic()
+    if refusal := _too_soon(game, "stand-in", now):
+        return refusal
+    game.stand_in_until = now + STAND_IN_S
+    stand_ins[game.name] = asyncio.create_task(stand_in_shift(game))
+    game.note("town", "A stand-in cook hurries over from next door.")
+    logger.info("%s stand-in cook called in (%d on shift)", game.name, len(stand_ins))
+    return JSONResponse({"shift_s": STAND_IN_S})
 
 
 @in_room
@@ -1334,6 +1380,8 @@ async def lifespan(app: Starlette):
             yield
         finally:
             task.cancel()
+            for shift in list(stand_ins.values()):
+                shift.cancel()
 
 
 app = Starlette(
@@ -1346,6 +1394,7 @@ app = Starlette(
         Route("/r/{room}/bell", http_bell, methods=["POST"]),
         Route("/r/{room}/happening", http_happening, methods=["POST"]),
         Route("/r/{room}/reset", http_reset, methods=["POST"]),
+        Route("/r/{room}/stand-in", http_stand_in, methods=["POST"]),
         Route("/r/{room}/mcp", RoomEndpoint()),
         Route("/mcp", http_no_room, methods=["GET", "POST", "DELETE"]),
         Route("/cook.py", http_cook, methods=["GET"]),
@@ -1374,6 +1423,9 @@ def main() -> None:
     logging.getLogger("uvicorn.access").addFilter(
         lambda record: not any(path in record.getMessage() for path in PAGE_POLLS)
     )
+    global own_address
+    host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
+    own_address = f"http://{host}:{args.port}"
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 

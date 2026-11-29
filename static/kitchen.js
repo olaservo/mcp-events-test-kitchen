@@ -254,12 +254,14 @@ function playNew(state) {
 
 let newestNote = null;
 let cooksSeen = 0;
+let notice = '';
+let noticeUntil = 0;
 
-function statusLine(state, crowd) {
+function statusLine(state, crowd, standIn) {
   if (!state.open) return '<b>Closed</b>Waiting for a cook to connect.';
   const streams = state.chef_streams;
   if (!streams) return '<b>Open</b>A cook is here, polling or using tools.';
-  const who = crowd > 1 ? `Too many cooks: ${crowd} are` : 'A cook is';
+  const who = crowd > 1 ? `Too many cooks: ${crowd} are` : standIn ? 'A stand-in cook is' : 'A cook is';
   return `<b>Open</b>${who} connected by push (${streams} stream${streams === 1 ? '' : 's'}).`;
 }
 
@@ -309,8 +311,17 @@ function render(state) {
   }
 
   $('status').className = `status ${state.open ? 'open' : 'closed'}`;
-  setLayer('status', statusLine(state, crowd));
-  $('hint').textContent = state.open ? '' : 'The diner is closed, so nobody will be seated. The goose does not care.';
+  // While the diner is closed, the main button calls in the stand-in cook that the server runs.
+  const shift = state.stand_in || { left_s: 0, shift_s: 300 };
+  const standIn = shift.left_s > 0;
+  const callable = !state.open && !standIn;
+  $('stand-in').hidden = !callable;
+  document.querySelector('[data-post="/bell"]').hidden = callable;
+  setLayer('status', statusLine(state, crowd, standIn));
+  if (Date.now() < noticeUntil) $('hint').textContent = notice;
+  else if (standIn) $('hint').textContent = `A stand-in cook is on shift for another ${span(shift.left_s)}. It is a script, with no model.`;
+  else if (!state.open) $('hint').textContent = `The diner is closed. A stand-in cook will open it for ${span(shift.shift_s)}. The goose does not care.`;
+  else $('hint').textContent = '';
 
   $('expiry').textContent = `Room ${room} is swept after ${span(state.room_idle_s)} with nobody watching or cooking in it.`;
 
@@ -424,6 +435,17 @@ document.querySelectorAll('[data-post]').forEach((button) =>
   button.addEventListener('click', () => { rest(button); post(button.dataset.post); }));
 document.querySelectorAll('[data-happen]').forEach((button) =>
   button.addEventListener('click', () => { rest(button); post('/happening', { kind: button.dataset.happen }); }));
+
+// The server may have no stand-in cook to spare. Its reason is shown in the hint for a while.
+$('stand-in').addEventListener('click', async () => {
+  rest($('stand-in'));
+  const response = await fetch(`${base}/stand-in`, { method: 'POST' });
+  if (!response.ok) {
+    notice = (await response.json()).error || 'No stand-in cook could come just now.';
+    noticeUntil = Date.now() + 8000;
+  }
+  refresh();
+});
 
 // Starting a fresh day wipes the score, so it takes a second click to mean it.
 const reset = $('reset');
