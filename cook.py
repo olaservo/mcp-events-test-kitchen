@@ -124,7 +124,8 @@ class Kitchen:
                             await wakes.put(frame)
             except (httpx.HTTPError, RuntimeError) as exc:
                 print(f"  stream {name} dropped ({exc!r}), reconnecting")
-            await asyncio.sleep(2)
+            # A random wait, so that cooks don't all come back at once after a restart.
+            await asyncio.sleep(random.uniform(1, 5))
 
     async def poll(self, name: str, wakes: asyncio.Queue[dict[str, Any]]) -> None:
         """The same events by events/poll, for comparing with push."""
@@ -136,7 +137,7 @@ class Kitchen:
                 result = await self.request("events/poll", params)
             except (httpx.HTTPError, RuntimeError) as exc:
                 print(f"  poll {name} failed ({exc!r}), trying again")
-                await asyncio.sleep(3)
+                await asyncio.sleep(random.uniform(2, 6))
                 continue
             self.cursors[name] = result["cursor"]
             for event in result["events"]:
@@ -244,7 +245,12 @@ async def run_cook(
                 for event in events:
                     what = event["data"].get("kind") or event["data"].get("state")
                     show(f"woken by {event['name']} {event['eventId']} ({what})")
-                await take_turn(kitchen, think, greeted, soothed, show)
+                try:
+                    await take_turn(kitchen, think, greeted, soothed, show)
+                except (httpx.HTTPError, RuntimeError) as exc:
+                    # The server may be restarting. The next event after the streams reconnect
+                    # starts a new turn.
+                    show(f"  turn cut short ({exc!r})")
     except TimeoutError:
         show("Shift over.")
     finally:
