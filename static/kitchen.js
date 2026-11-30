@@ -363,7 +363,7 @@ function brief(entry) {
     case 'events/stream closed': return `${d.name}, stream ${d.stream}`;
     case 'notifications/events/active': return `stream ${d.stream}, cursor ${d.cursor}`;
     case 'notifications/events/heartbeat': return `stream ${d.stream}, cursor ${d.cursor}`;
-    case 'notifications/events/event': return `${d.name} #${d.cursor} ${JSON.stringify(d.data)}`;
+    case 'notifications/events/event': return `${d.name} #${String(d.cursor).split(':').pop()} ${JSON.stringify(d.data)}`;
     case 'events/poll': return `${d.name}${d.cursor ? `, cursor ${d.cursor}` : ''}`;
     case 'events/poll result': return `${d.name}, ${d.events.length} event${d.events.length === 1 ? '' : 's'}, cursor ${d.cursor}`;
     case 'tools/call': return `${d.name}(${Object.keys(d.arguments || {}).length ? JSON.stringify(d.arguments) : ''})`;
