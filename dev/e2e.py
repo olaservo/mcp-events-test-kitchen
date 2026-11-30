@@ -79,9 +79,12 @@ try:
             early = await tool("serve", {"customer_id": c["id"]})
             assert early[1], "serving too early was not refused"
             print("serve too early:", early)
-            await asyncio.wait_for(app.cook.wait_for_event_wake(), timeout=20)
-            text = "\n".join(app.cook.take_event_messages())
-            assert '"state": "ready"' in text, "no timer event when the dish was ready"
+            # Other events, such as a new arrival, can come before the dish is ready.
+            await until(
+                lambda: any('"state": "ready"' in t for t in app.cook.take_event_messages()),
+                "timer event when the dish was ready",
+                timeout=30,
+            )
             print("timer ready event")
             print("serve:", (await tool("serve", {"customer_id": c["id"]}))[0])
             print("say:", (await tool("say", {"text": "Welcome to Lantern Street!"}))[0])
