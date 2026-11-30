@@ -35,6 +35,8 @@ Anyone with a room's link shares that kitchen. They see the same cook and score,
 
 Several cooks can connect to one room. Every event wakes all of them, and nothing stops two from cooking the same order. The page says there are too many cooks and draws up to three squeezed in behind the counter. The spare dishes end up on the washing-up pile.
 
+Each event wakes the cook's model, so a cook left running costs tokens. The diner closes for the night 30 minutes after the room page was last open, or after 2 hours open (`UNWATCHED_S`, `MAX_SHIFT_S`). It sends one `town.happening` with `kind: closing_time` and then no events, while streams stay open with heartbeats. Opening the page reopens a diner that closed for want of a watcher. After a long shift it takes "Start a fresh day" or the stand-in cook. `cook` is refused while it is closed.
+
 Rooms live in memory. A room nobody is watching or cooking in is swept after 4 hours, and a restart clears them all. `MAX_ROOMS` (default 200) caps how many are open at once.
 
 ## What the page shows

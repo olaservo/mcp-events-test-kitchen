@@ -258,6 +258,7 @@ let notice = '';
 let noticeUntil = 0;
 
 function statusLine(state, crowd, standIn) {
+  if (state.night === 'late') return '<b>Closed</b>Closing time. No events until someone reopens.';
   if (!state.open) return '<b>Closed</b>Waiting for a cook to connect.';
   const streams = state.chef_streams;
   if (!streams) return '<b>Open</b>A cook is here, polling or using tools.';
@@ -320,10 +321,11 @@ function render(state) {
   setLayer('status', statusLine(state, crowd, standIn));
   if (Date.now() < noticeUntil) $('hint').textContent = notice;
   else if (standIn) $('hint').textContent = `A stand-in cook is on shift for another ${span(shift.left_s)}. It is a script, with no model.`;
+  else if (state.night === 'late') $('hint').textContent = `The diner closed after ${span(state.max_shift_s)} open, so a cook left running does not use up model tokens all night. Start a fresh day, or call in the stand-in cook, to reopen.`;
   else if (!state.open) $('hint').textContent = `The diner is closed. A stand-in cook will open it for ${span(shift.shift_s)}. The goose does not care.`;
   else $('hint').textContent = '';
 
-  $('expiry').textContent = `Room ${room} is swept after ${span(state.room_idle_s)} with nobody watching or cooking in it.`;
+  $('expiry').textContent = `The diner closes for the night after ${span(state.unwatched_s)} with this page shut, or after ${span(state.max_shift_s)} open. Room ${room} is swept after ${span(state.room_idle_s)} with nobody watching or cooking in it.`;
 
   $('served').textContent = state.stats.served;
   $('tips').textContent = state.stats.tips;

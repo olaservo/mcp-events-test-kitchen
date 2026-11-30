@@ -190,6 +190,11 @@ HEARD_LINES = 6
 PILE_DRAWS_FLIES_AT = 3
 FLIES_COST_S = 15
 CHEF_IDLE_S = 90
+# Every event wakes the cook's model, so an unattended cook can run up a bill all night. The diner
+# closes for the night when no room page has looked in for UNWATCHED_S, or after MAX_SHIFT_S open.
+# A closed diner sends no events. Streams stay open with heartbeats only. Real seconds.
+UNWATCHED_S = float(os.environ.get("UNWATCHED_S", "1800"))
+MAX_SHIFT_S = float(os.environ.get("MAX_SHIFT_S", "7200"))
 
 # Name, a line about them, body colour, and the look the page draws them with.
 TOWNSFOLK = [
@@ -224,6 +229,7 @@ Each time you are woken:
 4. `toss` anything burnt, so the station is free again. Toss as little as you can: every tossed
    dish adds a plate to the washing-up pile, and a tall pile draws flies.
 5. Use `say` now and then to greet someone or calm a grumbling customer. Be warm and brief.
+When a `town.happening` says it is closing time, the diner is shut for the night. Stop there.
 Customers leave sad if they wait too long. Stove and oven food burns if it sits.
 Other cooks may share this kitchen and are woken by the same events. `look` returns `heard`,
 the last things said aloud, so say what you are taking and listen for what others took.
@@ -327,6 +333,11 @@ class Game:
     # When each recent thing was said, and what, for look to return as heard.
     said: list[tuple[float, str]] = field(default_factory=list)
     was_open: bool = False
+    # When the diner last opened, when a room page last asked for the state, and why the diner is
+    # closed for the night: "unwatched" until a page looks in, "late" until someone reopens it.
+    opened_at: float = 0.0
+    watched_at: float = field(default_factory=time.monotonic)
+    night: Literal["unwatched", "late"] | None = None
     rain_until: float = 0.0
     cooldowns: dict[str, float] = field(default_factory=dict)
     feed: list[dict[str, Any]] = field(default_factory=list)
@@ -353,7 +364,20 @@ class Game:
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def is_open(self, now: float) -> bool:
+        if self.night:
+            return False
         return bool(self.open_streams) or now - self.chef_seen_at < _secs(CHEF_IDLE_S)
+
+    def close_for_night(self, why: Literal["unwatched", "late"]) -> None:
+        """Send one last event saying so. The next tick closes up and no more events follow."""
+        self.night = why
+        text = "It is closing time on Lantern Street. " + (
+            "Nobody has looked in for a while, so the lights go out until someone opens the room page."
+            if why == "unwatched"
+            else "The cook has worked a long shift. The diner stays shut until someone reopens it."
+        )
+        self.emit("town", text, "town.happening", {"kind": "closing_time", "text": text})
+        logger.info("%s closed for the night (%s)", self.name, why)
 
     def note(self, kind: str, text: str, **tag: Any) -> None:
         entry = {"at": datetime.now(UTC).isoformat(), "kind": kind, "text": text, **tag}
@@ -558,9 +582,15 @@ class Game:
         self.emit("town", text, "town.happening", {"kind": "new_day", "text": text})
 
     def tick(self, now: float) -> None:
+        if self.was_open and not self.night:
+            if now - self.watched_at > UNWATCHED_S:
+                self.close_for_night("unwatched")
+            elif now - self.opened_at > MAX_SHIFT_S:
+                self.close_for_night("late")
         if self.is_open(now) != self.was_open:
             self.was_open = not self.was_open
             if self.was_open:
+                self.opened_at = now
                 self.note("chef", "A cook ties on an apron. The diner is open.")
                 self.fx("open")
             else:
@@ -646,6 +676,7 @@ class Game:
         return {
             "room": self.name,
             "open": self.is_open(now),
+            "night": self.night,
             "chef_streams": len(self.open_streams),
             "raining": now < self.rain_until,
             "wire": [
@@ -1086,6 +1117,8 @@ def cook(dish: str) -> str:
         raise ToolError(f"'{dish}' is not on the menu. The menu is: {', '.join(MENU)}.")
     recipe = MENU[dish]
     game = here()
+    if game.night:
+        raise ToolError("The diner is closed for the night. There is nothing to cook.")
     station = next(
         (s for s in game.stations if s.kind == recipe.station and s.state == "empty"), None
     )
@@ -1229,12 +1262,18 @@ async def http_cook(request: Request) -> FileResponse:
 @in_room
 async def http_state(request: Request, game: Game) -> Response:
     now = time.monotonic()
+    # The room page asks once a second. Its looking in reopens a diner that closed for want of it.
+    game.watched_at = now
+    if game.night == "unwatched":
+        game.night = None
     view = game.snapshot(now)
     view["chef_says"] = game.chef_says if now - game.chef_says_at < SHOWN_FOR_S else ""
     view["feed"] = game.feed
     view["effects"] = game.effects
     view["boot"] = game.boot
     view["room_idle_s"] = ROOM_IDLE_S
+    view["max_shift_s"] = MAX_SHIFT_S
+    view["unwatched_s"] = UNWATCHED_S
     left = max(0, round(game.stand_in_until - now)) if game.name in stand_ins else 0
     view["stand_in"] = {"left_s": left, "shift_s": STAND_IN_S}
     return JSONResponse(view)
@@ -1319,6 +1358,7 @@ async def http_stand_in(request: Request, game: Game) -> Response:
     now = time.monotonic()
     if refusal := _too_soon(game, "stand-in", now):
         return refusal
+    game.night = None
     game.stand_in_until = now + STAND_IN_S
     stand_ins[game.name] = asyncio.create_task(stand_in_shift(game))
     game.note("town", "A stand-in cook hurries over from next door.")
@@ -1331,6 +1371,7 @@ async def http_reset(request: Request, game: Game) -> Response:
     now = time.monotonic()
     if refusal := _too_soon(game, "reset", now):
         return refusal
+    game.night = None
     game.reset(now)
     return JSONResponse({"reset": True})
 
