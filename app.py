@@ -270,6 +270,7 @@ class Station:
 @dataclass(frozen=True)
 class StoredEvent:
     seq: int
+    cursor: str
     event_id: str
     name: str
     timestamp: str
@@ -282,7 +283,7 @@ class StoredEvent:
             name=self.name,
             timestamp=self.timestamp,
             data=self.data,
-            cursor=str(self.seq) if pushed else None,
+            cursor=self.cursor if pushed else None,
         )
 
 
@@ -299,8 +300,8 @@ class Game:
     name: str = ""
     seen_at: float = 0.0
     # New for every game, so a page can tell that its room was swept or the server restarted,
-    # and that effect and log numbers have started again.
-    boot: str = field(default_factory=lambda: f"{time.time_ns():x}")
+    # and that effect and log numbers have started again. Cursors and eventIds carry it too.
+    boot: str = field(default_factory=lambda: secrets.token_hex(4))
     customers: list[Customer] = field(default_factory=list)
     stations: list[Station] = field(
         default_factory=lambda: [
@@ -402,7 +403,8 @@ class Game:
         history.append(
             StoredEvent(
                 seq=seq,
-                event_id=f"ev-{self.event_count}",
+                cursor=self.cursor(seq),
+                event_id=f"ev-{self.boot}-{self.event_count}",
                 name=name,
                 timestamp=datetime.now(UTC).isoformat(),
                 data=data,
@@ -411,6 +413,16 @@ class Game:
         del history[:-EVENT_HISTORY]
         self.changed.set()
         self.changed = asyncio.Event()
+
+    def cursor(self, seq: int) -> str:
+        return f"{self.boot}:{seq}"
+
+    def position(self, cursor: str) -> int | None:
+        """The position a cursor names, or None for one from another game or not a cursor."""
+        boot, _, seq = cursor.partition(":")
+        if boot != self.boot or not (seq.isascii() and seq.isdigit()):
+            return None
+        return int(seq)
 
     def customer(self, customer_id: str) -> Customer:
         for customer in self.customers:
@@ -839,13 +851,10 @@ def _start_position(
         raise MCPError(INVALID_PARAMS, f"Invalid maxAgeMs: {max_age_ms}")
     if cursor is None:
         return [], game.totals.get(name, 0), False
-    try:
-        position = int(cursor)
-    except ValueError as exc:
-        raise MCPError(INVALID_PARAMS, f"Invalid cursor: {cursor!r}") from exc
-    if position < 0:
-        raise MCPError(INVALID_PARAMS, f"Invalid cursor: {cursor!r}")
-    events, position, truncated = _events_after(game, name, position)
+    # A cursor from before a restart or a sweep cannot be placed. Replay what this game has, and
+    # say that events may be missing, as the spec asks for any gap.
+    position = game.position(cursor)
+    events, position, truncated = _events_after(game, name, -1 if position is None else position)
     if max_age_ms is not None:
         floor = datetime.now(UTC) - timedelta(milliseconds=max_age_ms)
         fresh = [ev for ev in events if datetime.fromisoformat(ev.timestamp) >= floor]
@@ -879,7 +888,7 @@ async def poll_events(ctx: Any, params: PollEventsRequestParams) -> PollEventsRe
         "send",
         "events/poll result",
         name=params.name,
-        cursor=str(cursor),
+        cursor=game.cursor(cursor),
         truncated=truncated,
         events=[
             ev.to_occurrence(pushed=False).model_dump(by_alias=True, exclude_none=True)
@@ -889,7 +898,7 @@ async def poll_events(ctx: Any, params: PollEventsRequestParams) -> PollEventsRe
     )
     return PollEventsResult(
         events=[ev.to_occurrence(pushed=False) for ev in events],
-        cursor=str(cursor),
+        cursor=game.cursor(cursor),
         truncated=truncated,
         has_more=has_more,
         next_poll_ms=NEXT_POLL_MS,
@@ -929,7 +938,9 @@ async def stream_events(ctx: Any, params: StreamEventsRequestParams) -> StreamEv
     try:
         await send(
             "active",
-            EventStreamActive(cursor=str(position), truncated=truncated, heartbeat_ms=heartbeat_ms),
+            EventStreamActive(
+                cursor=game.cursor(position), truncated=truncated, heartbeat_ms=heartbeat_ms
+            ),
         )
         # A heartbeat is due once this stream has sent nothing for a beat. Events of other types
         # wake the loop too, so it waits to a deadline that only this stream's own frames move.
@@ -946,13 +957,13 @@ async def stream_events(ctx: Any, params: StreamEventsRequestParams) -> StreamEv
                 async with asyncio.timeout(max(0.0, due - time.monotonic())):
                     await changed.wait()
             except TimeoutError:
-                await send("heartbeat", EventStreamHeartbeat(cursor=str(position)))
+                await send("heartbeat", EventStreamHeartbeat(cursor=game.cursor(position)))
                 due = time.monotonic() + beat
             changed = game.changed
             events, position, truncated = _events_after(game, params.name, position)
             if truncated:
                 active = EventStreamActive(
-                    cursor=str(position), truncated=True, heartbeat_ms=heartbeat_ms
+                    cursor=game.cursor(position), truncated=True, heartbeat_ms=heartbeat_ms
                 )
                 await send("active", active)
     finally:

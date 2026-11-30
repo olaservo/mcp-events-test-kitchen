@@ -104,13 +104,20 @@ async def main() -> None:
         "events/list offers poll and push",
         all(e["delivery"] == ["poll", "push"] for e in listed["events"]),
     )
-    polled = await kitchen.request("events/poll", {"name": "town.happening", "cursor": "0"})
-    check("events/poll from cursor 0 returns the bus", polled["events"][0]["data"]["kind"] == "bus")
+    # Cursors and eventIds name the game, so ones from before a restart or a sweep are told apart.
+    boot = state()["boot"]
+    start = f"{boot}:0"
+    polled = await kitchen.request("events/poll", {"name": "town.happening", "cursor": start})
+    check(
+        "events/poll from the start returns the bus",
+        polled["events"][0]["data"]["kind"] == "bus" and not polled["truncated"],
+    )
+    check("an eventId names the game", polled["events"][0]["eventId"].startswith(f"ev-{boot}-"))
     check(
         "a polled event leaves the cursor to the result",
         "cursor" not in polled["events"][0] and polled["cursor"],
     )
-    town = {"name": "town.happening", "cursor": "0"}
+    town = {"name": "town.happening", "cursor": start}
     aged = await kitchen.request("events/poll", town | {"maxAgeMs": 0})
     check(
         "maxAgeMs skips older events and says so",
@@ -141,12 +148,19 @@ async def main() -> None:
         check("unknown event type is refused", False)
     except RuntimeError as exc:
         check("unknown event type is refused", "-32023" in str(exc))
-    for bad in ({"cursor": "soon"}, {"cursor": "0", "maxEvents": 0}):
-        try:
-            await kitchen.request("events/poll", {"name": "town.happening", **bad})
-            check(f"a poll with {bad} is refused", False)
-        except RuntimeError as exc:
-            check(f"a poll with {bad} is refused", "-32602" in str(exc))
+    for stale in ("3", "0badc0de:3", "soon"):
+        replayed = await kitchen.request("events/poll", {"name": "town.happening", "cursor": stale})
+        check(
+            f"a cursor {stale!r} from another game replays this one and says events may be missing",
+            replayed["truncated"]
+            and replayed["events"][0]["data"]["kind"] == "bus"
+            and replayed["cursor"].startswith(f"{boot}:"),
+        )
+    try:
+        await kitchen.request("events/poll", town | {"maxEvents": 0})
+        check("a poll with maxEvents 0 is refused", False)
+    except RuntimeError as exc:
+        check("a poll with maxEvents 0 is refused", "-32602" in str(exc))
 
     # Push: three streams open the diner, and the first arrival is pushed.
     names = ["diner.customer", "kitchen.timer", "town.happening"]
@@ -243,11 +257,11 @@ async def main() -> None:
     )
 
     one = await kitchen.request(
-        "events/poll", {"name": "kitchen.timer", "cursor": "0", "maxEvents": 1}
+        "events/poll", {"name": "kitchen.timer", "cursor": start, "maxEvents": 1}
     )
     check(
         "maxEvents caps a poll and says there is more",
-        len(one["events"]) == 1 and one["hasMore"] and one["cursor"] == "1",
+        len(one["events"]) == 1 and one["hasMore"] and one["cursor"] == f"{boot}:1",
     )
 
     # Heartbeats: a stream of a quiet event type still gets them while other types are busy.
@@ -279,7 +293,8 @@ async def main() -> None:
     httpx.post(BASE + "/reset")
     fresh = await next_event(wakes, lambda e: e["data"].get("kind") == "new_day", "new day")
     check(
-        "a fresh day is pushed and its cursor moves on", int(fresh["cursor"]) == cursor_before + 1
+        "a fresh day is pushed and its cursor moves on",
+        fresh["cursor"] == f"{boot}:{cursor_before + 1}",
     )
     check("the score is wiped", state()["stats"] == {"served": 0, "tips": 0, "left_sad": 0})
 

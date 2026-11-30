@@ -60,7 +60,8 @@ The server follows the [Events extension specification](https://github.com/model
 - The events methods are served at protocol revision 2026-07-28, the first the extension is defined for.
 - `events/poll` and `events/stream` need the `Mcp-Name` header set to the event name, as the specification requires over Streamable HTTP.
 - `maxEvents`, `maxAgeMs` and a suggested `heartbeatMs` are honoured. A heartbeat is sent every 15 seconds unless the client suggests another interval, from 1 to 30 seconds.
-- A cursor counts the occurrences of one event type. The last 200 of each type can be replayed, and a cursor the server can no longer serve gets `truncated: true`. A restart starts the counts again.
+- A cursor counts the occurrences of one event type. The last 200 of each type can be replayed, and a cursor the server can no longer serve gets `truncated: true`.
+- A restart, or a room being swept, starts a new game with its own ID. Cursors and eventIds carry it, so an eventId is never reused for another event, and a cursor from an earlier game gets `truncated: true` and the events the new game has.
 
 ## Tools
 
