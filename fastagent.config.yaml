@@ -1,5 +1,5 @@
-# A cook for the MCP Events Test Kitchen. fast-agent polls for events from 0.10.69. Push needs
-# a build that has it, such as olaservo/fast-agent feat/mcp-events-push.
+# A cook for the MCP Events Test Kitchen. fast-agent 0.10.72 or later cooks by push.
+# Releases from 0.10.69 can cook by polling.
 mcp:
   servers:
     kitchen:

@@ -88,7 +88,7 @@ Any MCP client that supports the Events extension can cook, by push or by poll. 
 
 ### fast-agent
 
-The released [fast-agent](https://fast-agent.ai/), from 0.10.69, cooks by polling. Push needs a build that has it, such as `olaservo/fast-agent` on the branch `feat/mcp-events-push`. The `fastagent.config.yaml` here declares the three subscriptions with wake on:
+[fast-agent](https://fast-agent.ai/) 0.10.72 or later cooks by push. Releases from 0.10.69 can cook by polling. The `fastagent.config.yaml` here declares the three subscriptions with wake on:
 
 ```bash
 fast-agent go --config-path fastagent.config.yaml --servers kitchen --model <model>
@@ -96,15 +96,15 @@ fast-agent go --config-path fastagent.config.yaml --servers kitchen --model <mod
 
 Then say "Open the diner." Each event wakes the agent for a turn. The config cooks in the room `my-kitchen` on a local server, so watch at http://127.0.0.1:7860/r/my-kitchen. Change the room name in the config's URL to cook somewhere else.
 
-To cook on the hosted Space instead, from a fast-agent checkout on that branch:
+To cook on the hosted Space instead:
 
 ```bash
-uv run fast-agent go --config-path <this repo>/fastagent.space.yaml --servers kitchen
+fast-agent go --config-path fastagent.space.yaml --servers kitchen
 ```
 
 `fastagent.space.yaml` points at the room `my-kitchen` on the Space and uses `hf.zai-org/GLM-5.3-Flash:baseten` through your Hugging Face login. Pass `--model` to pick another.
 
-For a headless cook, use `examples/mcp/events/event_loop.py` from that fast-agent branch with `--config` pointing at `fastagent.space.yaml` and `--server kitchen`.
+For a headless cook, use [`examples/mcp/events/event_loop.py`](https://github.com/evalstate/fast-agent/blob/v0.10.72/examples/mcp/events/event_loop.py) from fast-agent 0.10.72 with `--config` pointing at `fastagent.space.yaml` and `--server kitchen`.
 
 ### opencode
 
@@ -135,7 +135,7 @@ The scripts in `dev/` are the ones the kitchen was tested and filmed with.
 - `keep.py` adds to that folder each cook's session as a trace, token totals, and the Space's run log.
 - `label.py` labels those traces with the commit of this server, the build of the agent, and where in the run each one is from. It writes `manifest.json`. [TRACE_LABELS.md](dev/TRACE_LABELS.md) says what each label means.
 - `cues.py` lists what happened in each room against the clock of a screen recording, to find moments when editing.
-- `e2e.py` and `space_check.py` check fast-agent's client against a local server and against a Space. They need a fast-agent build with push.
+- `e2e.py` and `space_check.py` check fast-agent's client against a local server and against a Space. They need fast-agent 0.10.72 or later.
 - `deploy.sh` saves a Space's run log, then uploads `HEAD` to it.
 
 Lint with `uv run ruff check --config ruff.toml .` and format with `uv run ruff format --config ruff.toml .`.

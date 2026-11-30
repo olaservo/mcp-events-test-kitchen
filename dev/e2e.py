@@ -1,7 +1,8 @@
 """End-to-end check: fast-agent's client (passthrough model) against a local server at GAME_SPEED=4.
 
-Run from a fast-agent checkout on feat/mcp-events-push:
-    uv run python <kitchen>/dev/e2e.py <kitchen>/app.py <kitchen>/dev/fastagent.test.yaml
+Run with fast-agent 0.10.72 or later:
+    uv run --no-project --with fast-agent-mcp==0.10.72 --with-requirements <kitchen>/requirements.txt
+        python <kitchen>/dev/e2e.py <kitchen>/app.py <kitchen>/dev/fastagent.test.yaml
 """
 
 import asyncio

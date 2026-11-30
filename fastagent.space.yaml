@@ -1,5 +1,5 @@
-# A cook for the MCP Events Test Kitchen Space. fast-agent polls for events from 0.10.69. Push needs
-# a build that has it, such as olaservo/fast-agent feat/mcp-events-push.
+# A cook for the MCP Events Test Kitchen Space. fast-agent 0.10.72 or later cooks by push.
+# Releases from 0.10.69 can cook by polling.
 default_model: hf.zai-org/GLM-5.3-Flash:baseten
 mcp:
   servers:

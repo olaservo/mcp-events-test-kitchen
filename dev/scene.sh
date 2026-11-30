@@ -8,17 +8,18 @@
 #   duo     two fast-agent cooks in one room
 #   crowd   four fast-agent cooks in one room
 #   mixed   one fast-agent cook and one opencode cook in one room
-#   poll    one cook on the released fast-agent from PyPI, by poll
+#   poll    one fast-agent cook, by poll
 #
 # It prints the room's link, starts the cooks and returns. The cooks stop by themselves after
-# the given minutes (default 8). Set FAST_AGENT_CHECKOUT to a fast-agent checkout with push
-# support, such as olaservo/fast-agent on feat/mcp-events-push. opencode cooks need opencode 2.4
-# or later, signed in to a provider that has $OPENCODE_MODEL. Set COOK_MODEL to change the model
-# and SCENE_WORK to keep the cooks' logs and sessions somewhere other than the temp folder.
+# the given minutes (default 8). fast-agent cooks run fast-agent-mcp $FAST_AGENT_RELEASE from
+# PyPI, default 0.10.72. Set FAST_AGENT_CHECKOUT to run the push cooks from a fast-agent checkout
+# instead. opencode cooks need opencode 2.4 or later, signed in to a provider that has
+# $OPENCODE_MODEL. Set COOK_MODEL to change the model and SCENE_WORK to keep the cooks' logs and
+# sessions somewhere other than the temp folder.
 
 SITE="${KITCHEN_SITE:-https://olaservo-mcp-events-test-kitchen.hf.space}"
-FAST_AGENT="${FAST_AGENT_CHECKOUT:?set FAST_AGENT_CHECKOUT to a fast-agent checkout with push support}"
-RELEASED="${FAST_AGENT_RELEASE:-0.10.69}"
+FAST_AGENT="${FAST_AGENT_CHECKOUT:-}"
+RELEASED="${FAST_AGENT_RELEASE:-0.10.72}"
 # GLM-5.3-Flash cooks talked to each other the most in testing. The opencode cook uses the same
 # model through opencode's Hugging Face provider, which takes no provider suffix.
 MODEL="${COOK_MODEL:-hf.zai-org/GLM-5.3-Flash:baseten}"
@@ -51,6 +52,9 @@ mcp:
         - name: town.happening
           wake: true
 EOF
+sed 's/^\( *\)wake: true$/&\n\1delivery: poll/' "$WORK/cook.yaml" > "$WORK/poll.yaml"
+# The release does not ship the example, so take it from the release's tag.
+curl -fsSL "https://raw.githubusercontent.com/evalstate/fast-agent/v$RELEASED/examples/mcp/events/event_loop.py" -o "$WORK/event_loop.py" || exit 1
 
 NAMES=(A B C D)
 COUNT=0
@@ -68,13 +72,16 @@ fast_agent_cook() {
   local total=$1 name=${NAMES[$COUNT]}
   COUNT=$((COUNT + 1))
   mkdir -p "$WORK/$name"
-  (cd "$WORK/$name" && PYTHONUTF8=1 timeout $((MINUTES * 60)) uv run --project "$FAST_AGENT" python "$FAST_AGENT/examples/mcp/events/event_loop.py" --config "$WORK/cook.yaml" --server kitchen --start "$(intro "$total" "$name")" --max-turns 200 > "$WORK/$name.log" 2>&1 &)
+  local run=(uv run --no-project --with "fast-agent-mcp==$RELEASED" python "$WORK/event_loop.py")
+  if [[ -n "$FAST_AGENT" ]]; then
+    run=(uv run --project "$FAST_AGENT" python "$FAST_AGENT/examples/mcp/events/event_loop.py")
+  fi
+  (cd "$WORK/$name" && PYTHONUTF8=1 timeout $((MINUTES * 60)) "${run[@]}" --config "$WORK/cook.yaml" --server kitchen --start "$(intro "$total" "$name")" --max-turns 200 > "$WORK/$name.log" 2>&1 &)
 }
 
 released_cook() {
   mkdir -p "$WORK/released"
-  cp "$FAST_AGENT/examples/mcp/events/event_loop.py" "$WORK/released/event_loop.py"
-  (cd "$WORK/released" && PYTHONUTF8=1 timeout $((MINUTES * 60)) uv run --no-project --with "fast-agent-mcp==$RELEASED" python event_loop.py --config "$WORK/cook.yaml" --server kitchen --start "Open the diner." --max-turns 200 > "$WORK/released.log" 2>&1 &)
+  (cd "$WORK/released" && PYTHONUTF8=1 timeout $((MINUTES * 60)) uv run --no-project --with "fast-agent-mcp==$RELEASED" python "$WORK/event_loop.py" --config "$WORK/poll.yaml" --server kitchen --start "Open the diner." --max-turns 200 > "$WORK/released.log" 2>&1 &)
 }
 
 opencode_cook() {

@@ -15,8 +15,8 @@ skipped.
 For each take it opens the page in the browser, starts the cooks with scene.sh, watches every
 room with shift.py, which presses the festival bus at the --bus seconds, and goes on to the
 next take when the cooks stop. After the last take it waits for the diners to close. Each
-room's cook logs, sessions, wire log and report are kept under --out. Run it from Git Bash with
-FAST_AGENT_CHECKOUT set, as scene.sh needs. keep.py then gathers the traces and the Space log.
+room's cook logs, sessions, wire log and report are kept under --out. Run it from Git Bash.
+keep.py then gathers the traces and the Space log.
 """
 
 import argparse

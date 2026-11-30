@@ -9,7 +9,8 @@ show.py already keeps each room's report, wire log and cook logs. This adds:
 - the Space's run log, which is lost at the next deploy or restart
 - usage.json, the tokens and calls of every fast-agent cook, summed from its log
 
-It needs the same FAST_AGENT_CHECKOUT as scene.sh, and the hf CLI signed in to read the log.
+It needs the same FAST_AGENT_CHECKOUT and FAST_AGENT_RELEASE as scene.sh, if they were set, and
+the hf CLI signed in to read the log.
 The codex traces and opencode sessions record the cook's working folder. That field is replaced
 with the folder's place in the run, such as room/A. The raw sessions under .fast-agent keep it.
 """
@@ -23,8 +24,8 @@ import sys
 from pathlib import Path
 
 RUN = Path(sys.argv[1]).resolve()
-CHECKOUT = os.environ["FAST_AGENT_CHECKOUT"]
-RELEASED = os.environ.get("FAST_AGENT_RELEASE", "0.10.69")
+CHECKOUT = os.environ.get("FAST_AGENT_CHECKOUT")
+RELEASED = os.environ.get("FAST_AGENT_RELEASE", "0.10.72")
 SPACE = os.environ.get("KITCHEN_SPACE", "olaservo/mcp-events-test-kitchen")
 ENV = dict(os.environ, PYTHONUTF8="1")
 # The fields that record a cook's working folder: cwd in codex traces, directory in opencode's.
@@ -82,7 +83,7 @@ kept = {"traces": 0, "opencode sessions": 0}
 for sessions in sorted(RUN.glob("*/*/.fast-agent/sessions")):
     cook = sessions.parent.parent
     uv = ["uv", "run", "-q", "--project", CHECKOUT]
-    if cook.name == "released":
+    if cook.name == "released" or not CHECKOUT:
         uv = ["uv", "run", "-q", "--no-project", "--with", f"fast-agent-mcp=={RELEASED}"]
     for kind, name in (("codex", "trace-codex.jsonl"), ("atif", "trace-atif.json")):
         export = ["fast-agent", "export", "latest", "--agent", "seat", "--format", kind]

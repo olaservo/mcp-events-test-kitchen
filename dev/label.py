@@ -9,7 +9,8 @@ trace of the run in every format with the same labels. Running it again replaces
 
 --server-commit is the commit of this repo that the Space ran. It defaults to HEAD, which is
 only right if nothing was deployed since. --agent-commit and --agent-repo describe the fast-agent
-checkout the cooks ran from. A cook in a folder named "released" ran the PyPI release instead.
+checkout the cooks ran from. Leave both out if the cooks ran the PyPI release. A cook in a folder
+named "released" always ran the PyPI release.
 """
 
 import argparse
@@ -56,7 +57,7 @@ def where(cook: Path) -> dict:
 
 def source(cook: Path) -> dict:
     """The labels that say which build of the agent harness a cook ran."""
-    if cook.name == "released":
+    if cook.name == "released" or not (args.agent_commit or args.agent_repo):
         return {"source": "pypi"}
     found = {"source": "git", "source_repo": args.agent_repo, "source_commit": args.agent_commit}
     return {key: value for key, value in found.items() if value}

@@ -1,7 +1,9 @@
 """Quick push check against the hosted Space: subscribe, wake on an arrival, unsubscribe.
 
-Run from a fast-agent checkout on feat/mcp-events-push:
-    uv run python <kitchen>/dev/space_check.py <config pointing at the Space>
+Run with fast-agent 0.10.72 or later:
+    uv run --no-project --with fast-agent-mcp==0.10.72 python <kitchen>/dev/space_check.py <config>
+
+The config's URL should name a room of its own on the Space.
 """
 
 import asyncio
