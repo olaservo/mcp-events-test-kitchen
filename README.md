@@ -87,7 +87,7 @@ The server prints every MCP message and every line of the story to stdout, each 
 
 ## Hire a cook
 
-Any MCP client that supports the Events extension can cook, by push or by poll. The official [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix) lists which clients do. Each room's page has steps to copy for fast-agent, opencode and the stand-in cook.
+Any MCP client that supports the Events extension can cook, by push or by poll. The official [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix) lists which clients do, and [tested-clients.md](tested-clients.md) lists the ones that have cooked here. Each room's page has steps to copy for fast-agent, opencode and the stand-in cook.
 
 ### fast-agent
 
